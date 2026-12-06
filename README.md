@@ -1,55 +1,92 @@
-## Cyber Shakti
- Cyber Shakti is your friendly Chrome extension that helps you spot fake images and videos while browsing the web. Think of it as your personal digital detective, working in real-time to help you identify what's real and what's not. In a world where deepfakes are becoming increasingly sophisticated, we're here to help you browse the internet with confidence! 
+# Cyber Shakti
 
- This was made for the Cyber Safety Hackthon conduct by Madhya Pradesh Commission of Cyber Department Police in India
+Cyber Shakti (also presented as **DeepShield**) is a Chrome extension backed by a Python image-classification service. It lets you request an analysis of an image displayed on a web page and shows the model's `Real` or `Fake` label and score in the extension popup.
 
+The project was created for a cyber-safety hackathon conducted by the Madhya Pradesh Police Cyber Department. Its aim is to encourage more careful evaluation of potentially manipulated media. A model result is an automated signal, not proof that media is authentic or manipulated; verify important claims with trusted sources.
 
-## 🚀 Getting Started
+## What works today
 
-### Before You Begin
+- The extension adds a **Detect Deepfake** button to sufficiently large images found on a page.
+- Clicking the button sends the image to the local backend for classification.
+- The popup displays the returned classification and model score, along with general safety guidance.
+- A simple landing page is included in `landing/`.
 
-Make sure you have:
-- Python 3.10 (we've tested it thoroughly with this version)
-- The latest version of pip
+**Current scope:** the `/classify` API accepts image uploads. Although the backend contains a video-frame classification helper and the UI has some file-input handling, video classification is not wired to the API end-to-end. Treat video detection as future work, not a currently supported feature.
 
-### Step-by-Step Setup
+## Architecture
 
-#### Setting Up the Backend
+```text
+Web page
+   |
+   | content.js finds images and adds "Detect Deepfake"
+   | fetches selected image and posts multipart form data
+   v
+Flask API (http://127.0.0.1:8000/classify)
+   |
+   | validates and decodes the uploaded image
+   | resizes to 128 x 128 and normalizes pixel values
+   v
+TensorFlow/Keras CNN
+   |
+   | returns prediction values, best_prediction, classification
+   v
+Chrome extension service worker -> extension popup
 
-1. **Create Your Virtual Environment**
-   ```bash
-   python -m venv venv
-   
-   # On Windows
-   venv\Scripts\activate
-   
-   # On Mac/Linux
-   source venv/bin/activate
-   ```
+landing/index.html: standalone project landing page
+```
 
-2. **Install the Good Stuff**
-   ```bash
-   pip install -r requirements.txt
-   ```
+### Main components
 
-3. **Fire It Up**
-   ```bash
-   python app.py
-   ```
-   Your backend will be hanging out on port 8000!
-   
+| Path | Responsibility |
+| --- | --- |
+| `extension/manifest.json` | Declares the Manifest V3 extension, content script, popup, permissions, and local API host access. |
+| `extension/content.js` | Finds page images, attaches detection buttons, submits image data, and forwards results to the service worker. |
+| `extension/background.js` | Temporarily holds the latest result and relays it to the popup. |
+| `extension/index.html`, `extension/popup.js` | Popup layout and rendering of classification results and safety tips. |
+| `backend/app.py` | Flask endpoints, image decoding and preprocessing, model loading, and prediction. |
+| `backend/requirements.txt` | Python runtime and ML/API dependencies. |
+| `landing/index.html` | Static, Framer-generated landing page. |
 
-#### Adding the Chrome Extension
+## Run locally
 
-1. **Install in Chrome**
-   - Go to `chrome://extensions/`
-   - Turn on Developer mode
-   - Click "Load unpacked"
-   - Pick your extension folder
+### Requirements
 
-And you're ready to go! Look for the "Detect Deepfake" button on images and videos while browsing. 
+- Python 3.10 (the version specified by the existing project setup)
+- Google Chrome
+- Internet access the first time the backend starts, so it can download the model from the configured public S3 URL
 
+### Start the backend
 
-## 📜 License
+From the repository root:
 
-This project is protected under the MIT License. Check out the [LICENSE](LICENSE) file for all the legal details.
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements.txt
+Set-Location backend
+python app.py
+```
+
+The server listens on port `8000`. Model loading happens during startup, before the server begins accepting requests. Check that it is responding by opening `http://127.0.0.1:8000/` in a browser; the health endpoint should return a JSON status.
+
+### Load the extension
+
+1. Open `chrome://extensions` in Chrome.
+2. Enable **Developer mode**.
+3. Choose **Load unpacked**.
+4. Select this repository's `extension` folder.
+5. Open a page with images and use the **Detect Deepfake** button on an eligible image.
+
+Keep the backend running while using the extension. The extension is configured to contact a backend on the local machine; it is not a hosted service.
+
+## Interpreting results
+
+The backend labels a result `Real` when the highest model output is below `0.5`, and `Fake` otherwise. The popup formats that output as a percentage. This is the model's raw score as used by the app; the repository does not establish that it is a calibrated probability or provide independent accuracy metrics. Do not rely on a single prediction for consequential decisions.
+
+## Documentation
+
+- [Technical overview](TECHNICAL_README.md) — stack details, implementation choices and trade-offs, current advantages, limitations, and future scope.
+
+## License
+
+Released under the MIT License. See [LICENSE](LICENSE).
